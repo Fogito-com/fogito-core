@@ -1599,22 +1599,57 @@ abstract class ModelManager
     }
 
     /**
-     * Get mongo date by unixtime
+     * Get a BSON date from a timestamp or date object.
      *
-     * @return integer|false $time
-     * @return \MongoDB\BSON\UTCDatetime
+     * @param int|float|numeric-string|\DateTimeInterface|\MongoDB\BSON\UTCDateTime|false|null $time
+     * @param bool $round Interpret numeric input as seconds when true, milliseconds when false.
+     * @return \MongoDB\BSON\UTCDateTime
      */
     public static function getDate($time = false, $round = true)
     {
-        if (!$time)
+        if ($time instanceof \MongoDB\BSON\UTCDateTime)
+            return $time;
+
+        if ($time instanceof \DateTimeInterface)
         {
-            $time = (int)round(microtime(true) * 1000);
+            try
+            {
+                return new \MongoDB\BSON\UTCDateTime($time);
+            }
+            catch (\TypeError | \MongoDB\Driver\Exception\InvalidArgumentException $exception)
+            {
+                // Older drivers accept milliseconds without accepting PHP date objects.
+                $time = $time->format('U') * 1000 + (int)$time->format('v');
+            }
         }
-        else if ($round)
+        elseif (!$time)
+        {
+            $time = round(microtime(true) * 1000);
+        }
+        elseif ($round)
         {
             $time *= 1000;
         }
-        return new \MongoDB\BSON\UTCDateTime($time);
+
+        if (is_int($time) || !is_numeric($time))
+            return new \MongoDB\BSON\UTCDateTime($time);
+
+        // Modern drivers require an integer for numeric millisecond inputs.
+        $milliseconds = $time + 0;
+        if (is_int($milliseconds) || ($milliseconds >= PHP_INT_MIN && $milliseconds < -(float)PHP_INT_MIN))
+            return new \MongoDB\BSON\UTCDateTime((int)$milliseconds);
+
+        if (PHP_INT_SIZE >= 8 || !is_finite($milliseconds))
+            throw new \InvalidArgumentException('Timestamp is outside the BSON UTCDateTime range');
+
+        // On 32-bit PHP, preserve large integer strings and use the driver's 64-bit input type.
+        $milliseconds = is_string($time) && preg_match('/^[+-]?\d+$/D', trim($time))
+            ? trim($time)
+            : sprintf('%.0F', $milliseconds < 0 ? ceil($milliseconds) : floor($milliseconds));
+        if (version_compare(phpversion('mongodb'), '1.20.0', '>='))
+            $milliseconds = new \MongoDB\BSON\Int64($milliseconds);
+
+        return new \MongoDB\BSON\UTCDateTime($milliseconds);
     }
 
     /**
