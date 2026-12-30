@@ -1848,15 +1848,23 @@ abstract class ModelManager
         if (!isset($filter['business_type']) && !App::$di->config->skip_filter_business_type && defined('BUSINESS_TYPE') && (defined('BUSINESS_TYPE') && BUSINESS_TYPE))
             $filter["business_type"] = BUSINESS_TYPE;
 
+        // Auth::init() leaves COMPANY_ID '' for an account without a company (false means not signed in).
+        // Such an account must match nothing, not the records of every company.
+        $withoutCompany = defined('COMPANY_ID') && COMPANY_ID === '';
         if (static::$_shared)
         {
-            if (count((array)($filter['company_ids'] ?? [])) === 0 && Company::getId())
-                $filter["company_ids"] = ['$in' => array_merge((array)(Company::getData()->branch_ids ?? []), [Company::getId()])];
+            if (count((array)($filter['company_ids'] ?? [])) === 0)
+            {
+                if (Company::getId())
+                    $filter["company_ids"] = ['$in' => array_merge((array)(Company::getData()->branch_ids ?? []), [Company::getId()])];
+                else if ($withoutCompany)
+                    $filter["company_ids"] = ['$in' => []];
+            }
         }
         else
         {
-            if (!isset($filter['company_id']) && !App::$di->config->skip_filter_company_id && (defined('COMPANY_ID') && COMPANY_ID))
-                $filter["company_id"] = COMPANY_ID;
+            if (!isset($filter['company_id']) && !App::$di->config->skip_filter_company_id && (defined('COMPANY_ID') && (COMPANY_ID || $withoutCompany)))
+                $filter["company_id"] = $withoutCompany ? ['$in' => []] : COMPANY_ID;
         }
 
         return $filter;
