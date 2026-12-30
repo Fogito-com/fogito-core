@@ -35,7 +35,10 @@ class Auth
         $response       = false;
         if($_token && strlen($_token) > 0)
             $response       = Cache::get(self::getCacheKey());
-        if(!$response)
+        // Only a fresh answer is saved: renewing it on each request would keep old rights,
+        // or a deactivated account, alive for as long as someone goes on working.
+        $cached = !!$response;
+        if (!$cached)
         {
             $response = CoreSettings::curl(CoreSettings::getServer()."/settings", [
                 "token"         => $_token,
@@ -66,13 +69,17 @@ class Auth
                 if($_data["translations"])
                     Lang::setData($_data["translations"]);
 
-                Cache::set(self::getCacheKey(), json_encode($response), self::getCacheDuration());
+                if (!$cached) {
+                    Cache::set(self::getCacheKey(), json_encode($response), self::getCacheDuration());
+                }
             }
             else
             {
                 self::setError((int)$response["error_code"], (string)$response["description"]);
 
-                Cache::set(self::getCacheKey(), json_encode($response), 4);
+                if (!$cached) {
+                    Cache::set(self::getCacheKey(), json_encode($response), 4);
+                }
             }
         }
         else
