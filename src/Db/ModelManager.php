@@ -796,6 +796,12 @@ abstract class ModelManager
         foreach ($data as $row)
         {
             $data = self::filterBinds((array)$row);
+            // A condition that matches nothing is not a value to save.
+            foreach (['company_id', 'company_ids'] as $key) {
+                if (($data[$key] ?? null) === ['$in' => []]) {
+                    unset($data[$key]);
+                }
+            }
             $bulk->insert($data);
         }
         $result = self::$_connection->executeBulkWrite(self::$_db . '.' . self::$_source, $bulk);
@@ -1094,6 +1100,18 @@ abstract class ModelManager
         {
             if (!isset($filter['company_id']) && !App::$di->config->skip_filter_company_id && (defined('COMPANY_ID') && COMPANY_ID))
                 $filter["company_id"] = COMPANY_ID;
+        }
+
+        // Auth::init() leaves COMPANY_ID '' for an account without a company (false means not signed in).
+        // Such an account must match nothing, not the records of every company.
+        if (defined('COMPANY_ID') && COMPANY_ID === '') {
+            if (static::$_shared) {
+                if (count((array) ($filter['company_ids'] ?? [])) === 0) {
+                    $filter['company_ids'] = ['$in' => []];
+                }
+            } else if (!isset($filter['company_id']) && !App::$di->config->skip_filter_company_id) {
+                $filter['company_id'] = ['$in' => []];
+            }
         }
 
         return $filter;
